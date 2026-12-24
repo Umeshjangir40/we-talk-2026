@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import {
@@ -26,6 +27,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
   const [showSafety, setShowSafety] = useState(false)
+  const [partnerLeft, setPartnerLeft] = useState(false)
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
   const pollRef = useRef(null)
@@ -90,25 +92,54 @@ export default function App() {
 
   async function enterRoom(roomId, partnerId, partnerGender) {
     if (pollRef.current) clearInterval(pollRef.current)
+    if (channelRef.current) {
+      await supabase.removeChannel(channelRef.current)
+      channelRef.current = null
+    }
+
+    setPartnerLeft(false)
+    setError('')
+    setDraft('')
     setRoom(roomId)
     setPartner({ id: partnerId, gender: partnerGender || 'Stranger' })
+
     const { data, error: readError } = await supabase.from('messages').select('*').eq('room_id', roomId).order('created_at')
     if (readError) setError(readError.message)
     else setMessages(data || [])
+
     setScreen('chat')
     setBusy(false)
+
     const channel = supabase.channel(`room-${roomId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${roomId}` }, payload => {
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'messages',
+        filter: `room_id=eq.${roomId}`
+      }, payload => {
         setMessages(old => old.some(m => m.id === payload.new.id) ? old : [...old, payload.new])
       })
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'chat_rooms',
+        filter: `id=eq.${roomId}`
+      }, payload => {
+        if (payload.new.active === false) {
+          setPartnerLeft(true)
+          setStatus('Stranger disconnected')
+        }
+      })
       .subscribe()
+
     channelRef.current = channel
   }
 
   async function sendMessage(e) {
     e?.preventDefault()
     const body = draft.trim()
-    if (!body || !room || !user) return
+    if (!body || !room || !user || partnerLeft) return
+
     setDraft('')
     const { error: sendError } = await supabase.from('messages').insert({
       room_id: room, sender_id: user.id, body
@@ -118,9 +149,18 @@ export default function App() {
 
   async function leaveChat() {
     if (pollRef.current) clearInterval(pollRef.current)
-    if (channelRef.current) { await supabase.removeChannel(channelRef.current); channelRef.current = null }
+    if (channelRef.current) {
+      await supabase.removeChannel(channelRef.current)
+      channelRef.current = null
+    }
     if (room) await supabase.rpc('leave_chat', { p_room_id: room })
-    setRoom(null); setPartner(null); setMessages([]); setBusy(false); setScreen('home')
+    setRoom(null)
+    setPartner(null)
+    setMessages([])
+    setPartnerLeft(false)
+    setDraft('')
+    setBusy(false)
+    setScreen('home')
   }
 
   function addEmoji(emoji) { setDraft(v => v + emoji); setShowEmoji(false) }
@@ -187,19 +227,24 @@ export default function App() {
       {screen === 'chat' && <main className="chat-layout">
         <section className="chat-panel">
           <div className="chat-head">
-            <div className="chat-person"><span className="avatar avatar-purple"><UserRound size={20}/></span><div><b>Stranger</b><small><span className="live-dot"/> Connected · Say hello!</small></div></div>
+            <div className="chat-person"><span className="avatar avatar-purple"><UserRound size={20}/></span><div><b>Stranger</b><small>
+              {partnerLeft
+                ? 'Disconnected · Stranger left the chat'
+                : <><span className="live-dot"/> Connected · Say hello!</>}
+            </small></div></div>
             <button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button>
           </div>
+          {partnerLeft && <div className="chat-error">Stranger has left the chat. You can leave this room now.</div>}
           <div className="chat-messages">
             <div className="chat-welcome"><span className="welcome-icon"><Sparkles size={18}/></span><b>You're connected!</b><p>Say hi and let the conversation flow.</p></div>
             {messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
             <div ref={bottomRef}/>
           </div>
           <form className="composer" onSubmit={sendMessage}>
-            <button type="button" className="composer-icon" title="Emoji" onClick={() => setShowEmoji(!showEmoji)}><Smile size={20}/></button>
-            <input value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Write a message..." maxLength={2000}/>
-            <button className="send-button" type="submit" disabled={!draft.trim()}><Send size={18}/></button>
-            {showEmoji && <div className="emoji-pop">{quickEmojis.map(e=><button type="button" key={e} onClick={()=>addEmoji(e)}>{e}</button>)}</div>}
+            <button type="button" className="composer-icon" title="Emoji" onClick={() => setShowEmoji(!showEmoji)} disabled={partnerLeft}><Smile size={20}/></button>
+            <input value={draft} onChange={e=>setDraft(e.target.value)} placeholder={partnerLeft ? 'Stranger disconnected' : 'Write a message...'} maxLength={2000} disabled={partnerLeft}/>
+            <button className="send-button" type="submit" disabled={!draft.trim() || partnerLeft}><Send size={18}/></button>
+            {showEmoji && !partnerLeft && <div className="emoji-pop">{quickEmojis.map(e=><button type="button" key={e} onClick={()=>addEmoji(e)}>{e}</button>)}</div>}
           </form>
           {error && <div className="chat-error">{error}</div>}
         </section>
