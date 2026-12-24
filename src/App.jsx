@@ -22,6 +22,7 @@ export default function App() {
   const [displayName, setDisplayName] = useState('')
   const [age, setAge] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [avatarPath, setAvatarPath] = useState('')
   const [status, setStatus] = useState('Checking connection')
   const [busy, setBusy] = useState(false)
   const [user, setUser] = useState(null)
@@ -39,6 +40,7 @@ export default function App() {
   const channelRef = useRef(null)
   const pollRef = useRef(null)
   const photoRef = useRef(null)
+  const autoMatchRef = useRef(false)
   const configured = Boolean(supabase)
   const emojis = useMemo(() => emojiGroups[emojiTab].split(' '), [emojiTab])
 
@@ -56,7 +58,15 @@ export default function App() {
       const { data: profile } = await supabase.from('profiles').select('*').eq('id', current.id).maybeSingle()
       if (alive) {
         setUser(current)
-        if (profile) { setDisplayName(profile.display_name || ''); setAge(String(profile.age || '')); setAvatarUrl(profile.avatar_url || '') }
+        if (profile) {
+          setDisplayName(profile.display_name || '')
+          setAge(String(profile.age || ''))
+          if (profile.avatar_url) {
+            setAvatarPath(profile.avatar_url)
+            const { data: avatar } = await supabase.storage.from('chat-photos').createSignedUrl(profile.avatar_url, 60 * 60)
+            if (alive) setAvatarUrl(avatar?.signedUrl || '')
+          }
+        }
         setStatus('Connected')
       }
     })().catch(e => { if (alive) { setStatus('Connection issue'); setError(e.message) } })
@@ -71,7 +81,7 @@ export default function App() {
     const numericAge = Number(age)
     if (!cleanName || cleanName.length > 24) throw new Error('Apna naam 1 se 24 characters mein likho.')
     if (!/^\d{2}$/.test(age) || numericAge < 18 || numericAge > 99) throw new Error('Age 18 se 99 ke beech numbers mein likho.')
-    const { error: saveError } = await supabase.from('profiles').upsert({ id: user.id, display_name: cleanName, age: numericAge, avatar_url: avatarUrl || null }, { onConflict: 'id' })
+    const { error: saveError } = await supabase.from('profiles').upsert({ id: user.id, display_name: cleanName, age: numericAge, avatar_url: avatarPath || null }, { onConflict: 'id' })
     if (saveError) throw saveError
   }
 
@@ -83,7 +93,7 @@ export default function App() {
     const path = `${user.id}/${kind}-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
     const { error: uploadError } = await supabase.storage.from('chat-photos').upload(path, file, { contentType: file.type, upsert: false })
     if (uploadError) throw uploadError
-    return supabase.storage.from('chat-photos').getPublicUrl(path).data.publicUrl
+    return path
   }
 
   async function chooseAvatar(e) {
@@ -92,45 +102,126 @@ export default function App() {
     if (!file) return
     try {
       setUploading(true); setError('')
-      const uploaded = await uploadFile(file, 'avatar')
-      setAvatarUrl(uploaded)
+      const uploadedPath = await uploadFile(file, 'avatar')
+      const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(uploadedPath, 60 * 60)
+      const { error: saveError } = await supabase.from('profiles').upsert({
+        id: user.id, display_name: displayName.trim() || 'Guest',
+        age: Number(age) || 18, avatar_url: uploadedPath
+      }, { onConflict: 'id' })
+      if (saveError) throw saveError
+      setAvatarPath(uploadedPath)
+      setAvatarUrl(signed?.signedUrl || '')
     } catch (err) { setError(err.message) } finally { setUploading(false) }
   }
 
-  async function startChat() {
-    setError('')
+  async function removeAvatar() {
+    if (!user || !avatarUrl) return
+    try {
+      setUploading(true); setError('')
+      const { data: profile } = await supabase.from('profiles').select('avatar_url').eq('id', user.id).maybeSingle()
+      if (profile?.avatar_url) {
+        const { error: removeError } = await supabase.storage.from('chat-photos').remove([profile.avatar_url])
+        if (removeError) throw removeError
+      }
+      const { error: saveError } = await supabase.from('profiles').update({ avatar_url: null }).eq('id', user.id)
+      if (saveError) throw saveError
+      setAvatarUrl(''); setAvatarPath('')
+    } catch (err) { setError(err.message) } finally { setUploading(false) }
+  }
+
+  async function beginMatching(isAutomatic = false, oldRoom = null) {
     if (!configured || !user) { setError('Supabase connection ready hone do, phir chat start hogi.'); return }
+    setError('')
     setBusy(true)
     try {
+      if (isAutomatic) {
+        if (channelRef.current) { await supabase.removeChannel(channelRef.current); channelRef.current = null }
+        const roomToClose = oldRoom || room
+        if (roomToClose) await supabase.rpc('leave_chat', { p_room_id: roomToClose })
+        setRoom(null); setPartner(null); setMessages([]); setPartnerLeft(false)
+      }
       await saveProfile()
       setScreen('searching')
-      const { data, error: rpcError } = await supabase.rpc('find_or_create_match', { p_gender: gender, p_preference: preference, p_display_name: displayName.trim(), p_age: Number(age) })
+      const { data, error: rpcError } = await supabase.rpc('find_or_create_match', {
+        p_gender: gender, p_preference: preference,
+        p_display_name: displayName.trim(), p_age: Number(age)
+      })
       if (rpcError) throw rpcError
       const found = Array.isArray(data) ? data[0] : data
       if (found?.room_id) await enterRoom(found)
       else {
         setStatus('Waiting for a stranger')
+        if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = setInterval(async () => {
           const { data: next, error: nextError } = await supabase.rpc('check_match')
-          if (nextError) { setError(nextError.message); clearInterval(pollRef.current); setBusy(false); setScreen('home'); return }
+          if (nextError) { setError(nextError.message); return }
           const match = Array.isArray(next) ? next[0] : next
-          if (match?.room_id) { clearInterval(pollRef.current); await enterRoom(match) }
+          if (match?.room_id) {
+            clearInterval(pollRef.current); pollRef.current = null
+            await enterRoom(match)
+          }
         }, 2500)
       }
-    } catch (err) { setError(err.message || 'Chat start nahi ho payi.'); setBusy(false); setScreen('home') }
+    } catch (err) {
+      setError(err.message || 'Chat start nahi ho payi.')
+      setBusy(false)
+      if (!isAutomatic) setScreen('home')
+      else setScreen('searching')
+    }
+  }
+
+  async function startChat() { await beginMatching(false) }
+
+  function handlePartnerDisconnect(disconnectedRoom) {
+    // Do not start another match automatically. Let the user choose Reconnect.
+    if (autoMatchRef.current) return
+    autoMatchRef.current = true
+    setPartnerLeft(true)
+    setBusy(false)
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
+  }
+
+  async function reconnectChat() {
+    if (!partnerLeft || busy) return
+    await beginMatching(true, room)
   }
 
   async function enterRoom(match) {
-    if (pollRef.current) clearInterval(pollRef.current)
+    autoMatchRef.current = false
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
     setRoom(match.room_id)
-    setPartner({ id: match.partner_id, name: match.partner_name || 'Stranger', age: match.partner_age || null, avatar: match.partner_avatar || '' })
+    let partnerAvatar = ''
+    if (match.partner_avatar) {
+      const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(match.partner_avatar, 60 * 60)
+      partnerAvatar = signed?.signedUrl || ''
+    }
+    setPartner({ id: match.partner_id, name: match.partner_name || 'Stranger', age: match.partner_age || null, avatar: partnerAvatar })
     setPartnerLeft(false); setMessages([]); setDraft(''); setShowEmoji(false); setError('')
     const { data, error: readError } = await supabase.from('messages').select('*').eq('room_id', match.room_id).order('created_at')
-    if (readError) setError(readError.message); else setMessages(data || [])
+    if (readError) setError(readError.message)
+    else {
+      const hydrated = await Promise.all((data || []).map(async message => {
+        if (!message.body?.startsWith(imagePrefix)) return message
+        const path = message.body.slice(imagePrefix.length)
+        const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(path, 60 * 60)
+        return { ...message, displayPhotoUrl: signed?.signedUrl || '' }
+      }))
+      setMessages(hydrated)
+    }
     setScreen('chat'); setBusy(false)
     const channel = supabase.channel(`room-${match.room_id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${match.room_id}` }, payload => setMessages(old => old.some(m => m.id === payload.new.id) ? old : [...old, payload.new]))
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_rooms', filter: `id=eq.${match.room_id}` }, payload => { if (payload.new?.active === false) setPartnerLeft(true) })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${match.room_id}` }, async payload => {
+        const incoming = payload.new
+        let hydrated = incoming
+        if (incoming.body?.startsWith(imagePrefix)) {
+          const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(incoming.body.slice(imagePrefix.length), 60 * 60)
+          hydrated = { ...incoming, displayPhotoUrl: signed?.signedUrl || '' }
+        }
+        setMessages(old => old.some(m => m.id === hydrated.id) ? old : [...old, hydrated])
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_rooms', filter: `id=eq.${match.room_id}` }, payload => {
+        if (payload.new?.active === false) handlePartnerDisconnect(match.room_id)
+      })
       .subscribe()
     channelRef.current = channel
   }
@@ -147,13 +238,13 @@ export default function App() {
   }
   async function sendPhoto(e) {
     const file = e.target.files?.[0]; e.target.value = ''; if (!file) return
-    try { setUploading(true); setError(''); const photoUrl = await uploadFile(file, 'chat'); await sendBody(imagePrefix + photoUrl) }
+    try { setUploading(true); setError(''); const photoPath = await uploadFile(file, 'chat'); await sendBody(imagePrefix + photoPath) }
     catch (err) { setError(err.message) } finally { setUploading(false) }
   }
   async function leaveChat() {
     if (pollRef.current) clearInterval(pollRef.current)
     if (channelRef.current) { await supabase.removeChannel(channelRef.current); channelRef.current = null }
-    if (room) await supabase.rpc('leave_chat', { p_room_id: room })
+    await supabase.rpc('leave_chat', { p_room_id: room })
     setRoom(null); setPartner(null); setMessages([]); setPartnerLeft(false); setBusy(false); setScreen('home')
   }
   function addEmoji(emoji) { setDraft(v => v + emoji) }
@@ -169,7 +260,7 @@ export default function App() {
       <div className="hero-copy"><div className="eyebrow"><span className="pulse-dot"/> YOUR NEXT CONVERSATION STARTS HERE</div><h1>Meet someone.<br/><span>Feel something</span><i>.</i></h1><p className="hero-sub">No profiles to impress. No pressure to be perfect.<br className="desktop-break"/> Just real conversations with people around the world.</p>
         <div className="setup-card">
           <div className="setup-heading"><div><span className="step-label">YOUR CHAT PROFILE</span><h3>Let's get you ready to talk</h3></div><Sparkles size={20} className="sparkle"/></div>
-          <div className="profile-edit-row"><button className="profile-photo-button" onClick={() => photoRef.current?.click()}>{avatarUrl ? <img src={avatarUrl} alt="Your profile"/> : <Camera size={24}/>}<span><Pencil size={12}/></span></button><div><b>Your profile photo</b><small>{uploading ? 'Uploading…' : 'Optional · JPG, PNG up to 5 MB'}</small></div><input ref={photoRef} hidden type="file" accept="image/*" onChange={chooseAvatar}/></div>
+          <div className="profile-edit-row"><button className="profile-photo-button" onClick={() => photoRef.current?.click()} disabled={uploading}>{avatarUrl ? <img src={avatarUrl} alt="Your profile"/> : <Camera size={24}/>}<span><Pencil size={12}/></span></button><div><b>Your profile photo</b><small>{uploading ? 'Uploading…' : 'Optional · JPG, PNG up to 5 MB'}</small>{avatarUrl && <button type="button" className="remove-photo-button" onClick={removeAvatar} disabled={uploading} style={{display:'block',marginTop:6,padding:0,border:0,background:'transparent',color:'#d45b70',fontSize:12,fontWeight:700,cursor:'pointer'}}>Remove photo</button>}</div><input ref={photoRef} hidden type="file" accept="image/*" onChange={chooseAvatar}/></div>
           <label className="field-label" htmlFor="displayName">Your display name</label><input id="displayName" className="profile-input" value={displayName} onChange={e=>setDisplayName(e.target.value.slice(0,24))} placeholder="Enter a name or nickname" maxLength={24}/>
           <label className="field-label second-label" htmlFor="age">Your age (18+)</label><input id="age" className="profile-input age-input" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={2} value={age} onChange={e=>setAge(e.target.value.replace(/\D/g,'').slice(0,2))} placeholder="e.g. 25"/>
           <div className="field-label second-label">I identify as</div><div className="choice-row">{['Male','Female','Prefer not to say'].map(v=><button key={v} onClick={()=>setGender(v)} className={`choice ${gender===v?'selected':''}`}>{v}</button>)}</div>
@@ -179,7 +270,7 @@ export default function App() {
           <div className="privacy-line"><ShieldCheck size={14}/> Only adults 18+ · Your exact age is shown to your chat partner.</div>
         </div>
       </div>
-      <div className="hero-art"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="glow-core"><div className="core-icon"><MessageCircle size={58}/><span className="core-spark">✦</span></div></div><div className="float-card float-top"><span className="avatar avatar-purple">A</span><div><b>Alex, 24</b><small>Just joined the chat</small></div><span className="live-dot"/></div><div className="float-card float-bottom"><span className="avatar avatar-pink">J</span><div><b>Jamie, 28</b><small>“Hey! How's your day?”</small></div><span className="tiny-heart">♥</span></div><div className="art-caption">A little less scrolling. A little more connecting.</div></div>
+      <div className="hero-art"><div className="love-lust-banner"><div className="love-lust-title">LOVE <span>✦</span> LUST</div><div className="love-lust-tagline">Strangers Today. Stories Tonight.</div><div className="love-lust-subtitle">No Names. No Judgement. Just Real Connections.</div></div><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="glow-core"><div className="core-icon"><MessageCircle size={58}/><span className="core-spark">✦</span></div></div><div className="float-card float-top"><span className="avatar avatar-purple">A</span><div><b>Alex, 24</b><small>Just joined the chat</small></div><span className="live-dot"/></div><div className="float-card float-bottom"><span className="avatar avatar-pink">J</span><div><b>Jamie, 28</b><small>“Hey! How's your day?”</small></div><span className="tiny-heart">♥</span></div><div className="art-caption">A little less scrolling. A little more connecting.</div></div>
     </main>}
 
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
@@ -187,22 +278,25 @@ export default function App() {
     {screen === 'chat' && <main className="chat-layout"><section className="chat-panel">
       <div className="chat-head"><div className="chat-person">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt=""/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}<div><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></div></div><button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div>
       <div className="chat-messages">
-        {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><button className="primary-button" onClick={leaveChat}>Find someone new <ArrowRight size={18}/></button></div>}
-        {!partnerLeft && messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body?.startsWith(imagePrefix) ? <a href={m.body.slice(imagePrefix.length)} target="_blank" rel="noreferrer"><img className="chat-photo" src={m.body.slice(imagePrefix.length)} alt="Shared photo"/></a> : m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
+        {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Reconnect whenever you're ready.</span></div>}
+        {!partnerLeft && messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body?.startsWith(imagePrefix) ? (m.displayPhotoUrl ? <a href={m.displayPhotoUrl} target="_blank" rel="noreferrer"><img className="chat-photo" src={m.displayPhotoUrl} alt="Shared photo"/></a> : 'Photo unavailable') : m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
         <div ref={bottomRef}/>
       </div>
-      {!partnerLeft && <form className="composer" onSubmit={sendMessage}>
-        <button type="button" className="composer-icon" title="Choose emoji" onClick={() => setShowEmoji(v=>!v)}><Smile size={21}/></button>
-        <button type="button" className="composer-icon" title="Send photo" onClick={() => document.getElementById('chatPhotoInput')?.click()} disabled={uploading}><ImagePlus size={21}/></button>
+      <form className={`composer ${partnerLeft ? 'composer-ended' : ''}`} onSubmit={sendMessage}>
+        {partnerLeft && <button type="button" className="reconnect-button" onClick={reconnectChat} disabled={busy}><Search size={17}/>{busy ? 'Searching…' : 'Reconnect'}</button>}
+        <input value={draft} onChange={e=>setDraft(e.target.value)} placeholder={partnerLeft ? 'Chat ended' : (uploading ? 'Uploading photo…' : 'Write a message...')} maxLength={2000} disabled={partnerLeft}/>
+        {!partnerLeft && <button className="send-button" type="submit" disabled={!draft.trim() || uploading}><Send size={18}/></button>}
         <input id="chatPhotoInput" hidden type="file" accept="image/*" onChange={sendPhoto}/>
-        <input value={draft} onChange={e=>setDraft(e.target.value)} placeholder={uploading ? 'Uploading photo…' : 'Write a message...'} maxLength={2000}/>
-        <button className="send-button" type="submit" disabled={!draft.trim() || uploading}><Send size={18}/></button>
-        {showEmoji && <div className="emoji-pop emoji-picker"><div className="emoji-tabs">{Object.keys(emojiGroups).map(tab=><button type="button" className={emojiTab===tab?'active':''} key={tab} onClick={()=>setEmojiTab(tab)}>{tab}</button>)}</div><div className="emoji-grid">{emojis.map((em,i)=><button type="button" key={`${emojiTab}-${i}`} onClick={()=>addEmoji(em)}>{em}</button>)}</div></div>}
-      </form>}
+        <div className="composer-tools">
+          <button type="button" className="composer-icon" title="Send photo" onClick={() => document.getElementById('chatPhotoInput')?.click()} disabled={uploading || partnerLeft}><ImagePlus size={21}/></button>
+          <button type="button" className="composer-icon" title="Choose emoji" onClick={() => setShowEmoji(v=>!v)} disabled={partnerLeft}><Smile size={21}/></button>
+        </div>
+        {showEmoji && !partnerLeft && <div className="emoji-pop emoji-picker"><div className="emoji-tabs">{Object.keys(emojiGroups).map(tab=><button type="button" className={emojiTab===tab?'active':''} key={tab} onClick={()=>setEmojiTab(tab)}>{tab}</button>)}</div><div className="emoji-grid">{emojis.map((em,i)=><button type="button" key={`${emojiTab}-${i}`} onClick={()=>addEmoji(em)}>{em}</button>)}</div></div>}
+      </form>
       {error && <div className="chat-error">{error}</div>}
     </section><aside className="chat-aside"><div className="aside-icon"><ShieldCheck size={24}/></div><h3>Your space.<br/><span>Your rules.</span></h3><p>Keep personal details private. Only share photos you're comfortable sharing. Leave any chat instantly.</p><button onClick={()=>setShowSafety(true)}>Safety tips <ArrowRight size={15}/></button></aside></main>}
 
     <footer className="footer"><span>© 2026 We Talk</span><span>Made for meaningful moments <Heart size={12}/></span><span>Text chat only · No calls</span></footer>
-    {showSafety && <div className="modal-backdrop" onClick={()=>setShowSafety(false)}><div className="safety-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowSafety(false)}><X size={18}/></button><div className="safety-icon"><ShieldCheck size={26}/></div><h2>Keep it kind. Keep it safe.</h2><p>We Talk is intended for adults aged 18 and over.</p><ul><li>Age is self-declared and is not identity-verified.</li><li>Never share passwords, financial details, or your home address.</li><li>Only share photos you're comfortable sharing with a stranger.</li><li>Leave the conversation whenever you feel uncomfortable.</li></ul><button className="primary-button" onClick={()=>setShowSafety(false)}>Got it <CheckCircle2 size={18}/></button></div></div>}
+    {showSafety && <div className="modal-backdrop" onClick={()=>setShowSafety(false)}><div className="safety-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowSafety(false)}><X size={18}/></button><div className="safety-icon"><ShieldCheck size={26}/></div><h2>Keep it kind. Keep it safe.</h2><p>We Talk is intended for adults aged 18 and over.</p><ul><li>Age is self-declared and is not identity-verified.</li><li>Never share passwords, financial details, or your home address.</li><li>Only share photos you're comfortable sharing with a stranger.</li><li>Chat photos are stored privately and shown through temporary access links. Chats are not end-to-end encrypted.</li><li>Leave the conversation whenever you feel uncomfortable.</li></ul><button className="primary-button" onClick={()=>setShowSafety(false)}>Got it <CheckCircle2 size={18}/></button></div></div>}
   </div>
 }
