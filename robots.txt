@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://we-talk-2026-zi25.vercel.app/sitemap.xml
