@@ -16,3 +16,14 @@
 .chat-photo{display:block;max-width:min(280px,65vw);max-height:300px;border-radius:10px;object-fit:cover}.chat-ended{margin:auto;min-height:340px;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 16px;animation:endedIn .25s ease-out}.ended-symbol{width:70px;height:70px;border-radius:23px;background:#ff71821b;border:1px solid #ff899433;color:#ff9ca8;display:grid;place-items:center;margin-bottom:20px;box-shadow:0 0 45px #ff6b8420}.chat-ended h2{font:700 clamp(23px,4vw,34px) 'Space Grotesk';color:#fff;margin:0 0 9px;letter-spacing:-.7px}.chat-ended p{font:700 17px 'DM Sans';color:#c29cff;margin:0}.chat-ended .primary-button{max-width:240px;margin-top:26px;justify-content:center;gap:12px}.chat-messages:has(.chat-ended){justify-content:center}.chat-messages:has(.chat-ended) .chat-ended{flex:1}
 @keyframes endedIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:520px){.profile-input{height:44px}.emoji-picker{left:0;right:0}.emoji-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.chat-ended{min-height:300px}.chat-ended h2{font-size:24px}.chat-ended p{font-size:16px}}
+
+/* Manual reconnect and right-aligned media/emoji tools */
+.composer-tools{display:flex;align-items:center;gap:5px;flex:0 0 auto;margin-left:auto}
+.composer-tools .composer-icon{display:grid;place-items:center;color:#b9a9d8;cursor:pointer}
+.composer-tools .composer-icon:hover{color:#fff;background:#ffffff10;border-radius:9px}
+.composer-tools .composer-icon:disabled{opacity:.35;cursor:not-allowed}
+.reconnect-button{flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:10px;padding:10px 13px;background:linear-gradient(135deg,#8958ef,#7044d4);color:#fff;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.reconnect-button:disabled{opacity:.65;cursor:wait}
+.composer-ended input{color:#8f89a2;cursor:not-allowed}
+.reconnect-hint{margin-top:15px;color:#a7a0b9;font-size:11px}
+@media(max-width:520px){.composer{gap:5px;padding:7px}.reconnect-button{padding:9px 10px;font-size:10px}.composer-tools{gap:1px}.composer-tools .composer-icon{width:30px}}
