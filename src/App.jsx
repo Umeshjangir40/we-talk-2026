@@ -36,6 +36,8 @@ export default function App() {
   const [showPartnerProfile, setShowPartnerProfile] = useState(false)
   const [friendRequests, setFriendRequests] = useState([])
   const [friendProfiles, setFriendProfiles] = useState({})
+  const [unreadCounts, setUnreadCounts] = useState({})
+  const [friendsReturnScreen, setFriendsReturnScreen] = useState('home')
   const [friendActionBusy, setFriendActionBusy] = useState(false)
   const [friendMenuOpen, setFriendMenuOpen] = useState(false)
   const [showMediaMenu, setShowMediaMenu] = useState(false)
@@ -86,6 +88,7 @@ export default function App() {
   }, [configured])
 
   useEffect(() => { if (user) loadFriends().catch(e => setError(e.message)) }, [user])
+  useEffect(() => { if (!user || !['home','friends','chat'].includes(screen)) return; const timer = setInterval(() => loadFriends().catch(() => {}), 20000); return () => clearInterval(timer) }, [user, screen])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); if (channelRef.current) supabase?.removeChannel(channelRef.current) }, [])
 
@@ -148,8 +151,9 @@ export default function App() {
     if (requestError) throw requestError
     const rows = data || []
     setFriendRequests(rows)
+    const acceptedFriendIds = [...new Set(rows.filter(r => r.status === 'accepted').map(r => r.requester_id === user.id ? r.recipient_id : r.requester_id))]
     const ids = [...new Set(rows.flatMap(r => [r.requester_id, r.recipient_id]).filter(id => id !== user.id))]
-    if (!ids.length) { setFriendProfiles({}); return }
+    if (!ids.length) { setFriendProfiles({}); setUnreadCounts({}); return }
     const { data: profiles, error: profileError } = await supabase.from('profiles').select('id,display_name,age,avatar_url').in('id', ids)
     if (profileError) throw profileError
     const mapped = {}
@@ -162,6 +166,44 @@ export default function App() {
       mapped[profile.id] = { ...profile, avatar }
     }
     setFriendProfiles(mapped)
+
+    // Count incoming messages only in active rooms shared with accepted friends.
+    const nextUnread = {}
+    if (acceptedFriendIds.length) {
+      const { data: rooms, error: roomsError } = await supabase.from('chat_rooms')
+        .select('id,user_one,user_two').eq('active', true)
+        .or(`user_one.eq.${user.id},user_two.eq.${user.id}`)
+      if (roomsError) throw roomsError
+      const friendRooms = (rooms || []).filter(r => acceptedFriendIds.includes(r.user_one === user.id ? r.user_two : r.user_one))
+      const roomIds = friendRooms.map(r => r.id)
+      if (roomIds.length) {
+        const { data: incoming, error: messagesError } = await supabase.from('messages')
+          .select('room_id,sender_id,created_at').in('room_id', roomIds).neq('sender_id', user.id)
+        if (messagesError) throw messagesError
+        for (const message of incoming || []) {
+          const roomRow = friendRooms.find(r => r.id === message.room_id)
+          if (!roomRow) continue
+          const friendId = roomRow.user_one === user.id ? roomRow.user_two : roomRow.user_one
+          const acceptedRow = rows.find(r => r.status === 'accepted' && (r.requester_id === friendId || r.recipient_id === friendId))
+          let lastSeen = acceptedRow?.updated_at ? new Date(acceptedRow.updated_at).getTime() : 0
+          try { lastSeen = Number(localStorage.getItem(`wetalk_friend_seen_${user.id}_${friendId}`) || lastSeen) } catch {}
+          if (new Date(message.created_at).getTime() > lastSeen) nextUnread[friendId] = (nextUnread[friendId] || 0) + 1
+        }
+      }
+    }
+    setUnreadCounts(nextUnread)
+  }
+
+  async function openFriends(from = screen) {
+    setError('')
+    setFriendsReturnScreen(from)
+    try { await loadFriends(); setScreen('friends') }
+    catch (err) { setError(err.message || 'Friends load nahi ho paaye.') }
+  }
+
+  function markFriendRead(friendId) {
+    try { localStorage.setItem(`wetalk_friend_seen_${user?.id}_${friendId}`, String(Date.now())) } catch {}
+    setUnreadCounts(old => ({ ...old, [friendId]: 0 }))
   }
 
   function currentFriendRequest() {
@@ -191,6 +233,7 @@ export default function App() {
 
   async function openFriendChat(friendId) {
     if (!user || busy) return
+    markFriendRead(friendId)
     setBusy(true); setError('')
     try {
       const { data, error: chatError } = await supabase.rpc('start_friend_chat', { p_friend_id: friendId })
@@ -404,7 +447,7 @@ export default function App() {
     </header>
 
     {screen === 'home' && <main className="hero-wrap">
-      <div className="hero-copy"><div className="eyebrow"><span className="pulse-dot"/> YOUR NEXT CONVERSATION STARTS HERE</div><h1>Meet someone.<br/><span>Feel something</span><i>.</i></h1><p className="hero-sub">No profiles to impress. No pressure to be perfect.<br className="desktop-break"/> Just real conversations with people around the world.</p>
+      <div className="hero-copy"><div className="eyebrow"><span className="pulse-dot"/> YOUR NEXT CONVERSATION STARTS HERE</div><button type="button" className="home-friends-button" onClick={()=>openFriends('home')}><Users size={17}/> My Friends {friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length>0 && <span className="home-friend-count">{friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length}</span>}{Object.values(unreadCounts).some(n=>n>0) && <span className="home-friend-unread-dot" aria-label="Unread friend messages"/>}</button><h1>Meet someone.<br/><span>Feel something</span><i>.</i></h1><p className="hero-sub">No profiles to impress. No pressure to be perfect.<br className="desktop-break"/> Just real conversations with people around the world.</p>
         <div className="setup-card">
           <div className="setup-heading"><div><span className="step-label">YOUR CHAT PROFILE</span><h3>Let's get you ready to talk</h3></div><Sparkles size={20} className="sparkle"/></div>
           <div className="profile-edit-row"><button className="profile-photo-button" onClick={() => photoRef.current?.click()} disabled={uploading}>{avatarUrl ? <img src={avatarUrl} alt="Your profile"/> : <Camera size={24}/>}<span><Pencil size={12}/></span></button><div><b>Your profile photo</b><small>{uploading ? 'Uploading…' : 'Optional · JPG, PNG up to 5 MB'}</small>{avatarUrl && <button type="button" className="remove-photo-button" onClick={removeAvatar} disabled={uploading} style={{display:'block',marginTop:6,padding:0,border:0,background:'transparent',color:'#d45b70',fontSize:12,fontWeight:700,cursor:'pointer'}}>Remove photo</button>}</div><input ref={photoRef} hidden type="file" accept="image/*" onChange={chooseAvatar}/></div>
@@ -421,7 +464,7 @@ export default function App() {
     </main>}
 
     {screen === 'friends' && <main className="friends-page">
-      <div className="friends-heading"><button className="secondary-button" onClick={()=>setScreen('chat')}><ArrowRight size={16} style={{transform:'rotate(180deg)'}}/> Back to chat</button><div><h2>My <span>Friends</span></h2><p>Your accepted connections and friend requests.</p></div><button className="icon-button" onClick={()=>loadFriends().catch(e=>setError(e.message))} title="Refresh"><Search size={18}/></button></div>
+      <div className="friends-heading"><button className="secondary-button" onClick={()=>setScreen(friendsReturnScreen)}><ArrowRight size={16} style={{transform:'rotate(180deg)'}}/> Back to {friendsReturnScreen === 'chat' ? 'chat' : 'home'}</button><div><h2>My <span>Friends</span></h2><p>Your accepted connections and friend requests.</p></div><button className="icon-button" onClick={()=>loadFriends().catch(e=>setError(e.message))} title="Refresh"><Search size={18}/></button></div>
       {error && <div className="error-note">{error}</div>}
       <section className="friends-section"><h3>Friend Requests</h3>
         {friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length===0 && <p className="friends-empty">No new friend requests.</p>}
@@ -429,7 +472,7 @@ export default function App() {
       </section>
       <section className="friends-section"><h3>My Friends</h3>
         {friendRequests.filter(r=>r.status==='accepted').length===0 && <p className="friends-empty">You haven't added any friends yet.</p>}
-        {friendRequests.filter(r=>r.status==='accepted').map(r=>{const id=r.requester_id===user?.id?r.recipient_id:r.requester_id;const person=friendProfiles[id]||{};return <div className="friend-row" key={r.id}><div className="friend-avatar">{person.avatar?<img src={person.avatar} alt=""/>:<UserRound/>}</div><div className="friend-details"><b>{person.display_name||'We Talk user'}</b><small>{person.age?`${person.age} years old`:'Member'} · Friends</small></div><button type="button" className="friend-chat-button" onClick={()=>openFriendChat(id)} disabled={busy}><MessageCircle size={15}/> Chat</button><span className="friend-accepted"><CheckCircle2 size={15}/> Accepted</span></div>})}
+        {friendRequests.filter(r=>r.status==='accepted').map(r=>{const id=r.requester_id===user?.id?r.recipient_id:r.requester_id;const person=friendProfiles[id]||{};return <div className="friend-row" key={r.id}><div className="friend-avatar">{person.avatar?<img src={person.avatar} alt=""/>:<UserRound/>}</div><div className="friend-details"><b>{person.display_name||'We Talk user'}</b><small>{person.age?`${person.age} years old`:'Member'} · Friends</small>{unreadCounts[id]>0 && <small className="friend-unread-label">{unreadCounts[id]} unread message{unreadCounts[id]===1?'':'s'}</small>}</div><button type="button" className="friend-chat-button" onClick={()=>openFriendChat(id)} disabled={busy}><MessageCircle size={15}/> Chat</button><span className="friend-accepted"><CheckCircle2 size={15}/> Accepted</span></div>})}
       </section>
       <section className="friends-section"><h3>Sent Requests</h3>
         {friendRequests.filter(r=>r.status==='pending' && r.requester_id===user?.id).length===0 && <p className="friends-empty">No pending sent requests.</p>}
@@ -439,7 +482,7 @@ export default function App() {
 
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
 
-    {screen === 'chat' && <main className="chat-layout"><div className="chat-brand-bar"><div className="chat-brand-lockup"><div className="chat-brand-name">WeTalkIndia</div><div className="chat-brand-tagline">Like Nobody’s Watching</div></div><button type="button" className="chat-my-friends-button" onClick={()=>{setError('');loadFriends().then(()=>setScreen('friends')).catch(e=>setError(e.message))}}><Users size={16}/> My Friends <span>{friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length || ''}</span></button></div><section className="chat-panel">
+    {screen === 'chat' && <main className="chat-layout"><div className="chat-brand-bar"><div className="chat-brand-lockup"><div className="chat-brand-name">WeTalkIndia</div><div className="chat-brand-tagline">Like Nobody’s Watching</div></div><button type="button" className="chat-my-friends-button" onClick={()=>openFriends('chat')}><Users size={16}/> My Friends {friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length>0 && <span className="friend-request-count">{friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length}</span>}{Object.values(unreadCounts).some(n=>n>0) && <i className="friend-unread-dot" aria-label="Unread friend messages"/>}</button></div><section className="chat-panel">
       <div className="chat-head"><div className="chat-person"><button type="button" className="partner-avatar-button" onClick={()=>setShowPartnerProfile(true)} aria-label="View partner profile photo">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt="Partner profile"/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}</button><button type="button" className="partner-name-button" onClick={()=>setShowPartnerProfile(true)}><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></button><button type="button" className={`friend-request-icon ${currentFriendRequest()?.status==='accepted'?'is-friend':''}`} title={currentFriendRequest()?.status==='accepted'?'Already friends':currentFriendRequest()?.requester_id===user?.id?'Request sent':'Send or accept friend request'} onClick={sendFriendRequest} disabled={friendActionBusy || currentFriendRequest()?.status==='accepted'}>{currentFriendRequest()?.status==='accepted'?<UserCheck size={19}/>:<UserPlus size={19}/>}</button></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button><a role="menuitem" href="mailto:support.wetalk@gmail.com" style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',borderRadius:8,color:'#fff',textDecoration:'none'}}><Mail size={16}/> Contact Support</a></div>}<button type="button" className="chat-home-button" onClick={goHome} aria-label="Go to home" title="Home"><House size={19}/></button></div></div>
       <div className="chat-messages">
         {partnerLeft && <div className="chat-ended" role="status" aria-live="polite"><div className="ended-symbol"><X size={28}/></div><h2>{endedByMe ? 'You Left The Chat' : `${partner?.name || 'Stranger'} left the chat`}</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Find New whenever you're ready.</span></div>}
