@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera, MoreVertical, Flag, Ban, Mail } from 'lucide-react'
+import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera, MoreVertical, Flag, Ban, Mail, UserPlus, Users, Plus, UserCheck } from 'lucide-react'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -33,6 +33,11 @@ export default function App() {
   const [error, setError] = useState('')
   const [partnerLeft, setPartnerLeft] = useState(false)
   const [showPartnerProfile, setShowPartnerProfile] = useState(false)
+  const [friendRequests, setFriendRequests] = useState([])
+  const [friendProfiles, setFriendProfiles] = useState({})
+  const [friendActionBusy, setFriendActionBusy] = useState(false)
+  const [friendMenuOpen, setFriendMenuOpen] = useState(false)
+  const [showMediaMenu, setShowMediaMenu] = useState(false)
   const [showEmoji, setShowEmoji] = useState(false)
   const [emojiTab, setEmojiTab] = useState('Smileys')
   const [showSafety, setShowSafety] = useState(false)
@@ -79,6 +84,7 @@ export default function App() {
     return () => { alive = false }
   }, [configured])
 
+  useEffect(() => { if (user) loadFriends().catch(e => setError(e.message)) }, [user])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); if (channelRef.current) supabase?.removeChannel(channelRef.current) }, [])
 
@@ -133,6 +139,76 @@ export default function App() {
       if (saveError) throw saveError
       setAvatarUrl(''); setAvatarPath('')
     } catch (err) { setError(err.message) } finally { setUploading(false) }
+  }
+
+  async function loadFriends() {
+    if (!user) return
+    const { data, error: requestError } = await supabase.from('friend_requests').select('*').or(`requester_id.eq.${user.id},recipient_id.eq.${user.id}`).order('created_at', { ascending: false })
+    if (requestError) throw requestError
+    const rows = data || []
+    setFriendRequests(rows)
+    const ids = [...new Set(rows.flatMap(r => [r.requester_id, r.recipient_id]).filter(id => id !== user.id))]
+    if (!ids.length) { setFriendProfiles({}); return }
+    const { data: profiles, error: profileError } = await supabase.from('profiles').select('id,display_name,age,avatar_url').in('id', ids)
+    if (profileError) throw profileError
+    const mapped = {}
+    for (const profile of profiles || []) {
+      let avatar = ''
+      if (profile.avatar_url) {
+        const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(profile.avatar_url, 60 * 60)
+        avatar = signed?.signedUrl || ''
+      }
+      mapped[profile.id] = { ...profile, avatar }
+    }
+    setFriendProfiles(mapped)
+  }
+
+  function currentFriendRequest() {
+    if (!user || !partner) return null
+    return friendRequests.find(r => (r.requester_id === user.id && r.recipient_id === partner.id) || (r.requester_id === partner.id && r.recipient_id === user.id)) || null
+  }
+
+  async function sendFriendRequest() {
+    if (!user || !partner?.id || friendActionBusy) return
+    setFriendActionBusy(true); setError('')
+    try {
+      const { data: existing, error: lookupError } = await supabase.from('friend_requests').select('*').or(`and(requester_id.eq.${user.id},recipient_id.eq.${partner.id}),and(requester_id.eq.${partner.id},recipient_id.eq.${user.id})`).maybeSingle()
+      if (lookupError && lookupError.code !== 'PGRST116') throw lookupError
+      if (existing) {
+        if (existing.status === 'pending' && existing.recipient_id === user.id) {
+          const { error: acceptError } = await supabase.from('friend_requests').update({ status: 'accepted', updated_at: new Date().toISOString() }).eq('id', existing.id)
+          if (acceptError) throw acceptError
+        }
+      } else {
+        const { error: insertError } = await supabase.from('friend_requests').insert({ requester_id: user.id, recipient_id: partner.id, status: 'pending' })
+        if (insertError) throw insertError
+      }
+      await loadFriends()
+    } catch (err) { setError(err.message || 'Friend request nahi bhej paye.') }
+    finally { setFriendActionBusy(false) }
+  }
+
+  async function openFriendChat(friendId) {
+    if (!user || busy) return
+    setBusy(true); setError('')
+    try {
+      const { data, error: chatError } = await supabase.rpc('start_friend_chat', { p_friend_id: friendId })
+      if (chatError) throw chatError
+      const match = Array.isArray(data) ? data[0] : data
+      if (!match?.room_id) throw new Error('Could not open this friend chat.')
+      await enterRoom(match)
+    } catch (err) { setError(err.message || 'Friend chat open nahi ho payi.'); setBusy(false) }
+  }
+
+  async function acceptFriendRequest(requestId) {
+    if (friendActionBusy) return
+    setFriendActionBusy(true)
+    try {
+      const { error: acceptError } = await supabase.from('friend_requests').update({ status: 'accepted', updated_at: new Date().toISOString() }).eq('id', requestId).eq('recipient_id', user.id)
+      if (acceptError) throw acceptError
+      await loadFriends()
+    } catch (err) { setError(err.message || 'Request accept nahi hui.') }
+    finally { setFriendActionBusy(false) }
   }
 
   async function beginMatching(isAutomatic = false, oldRoom = null) {
@@ -308,7 +384,7 @@ export default function App() {
     setRoom(null); setPartner(null); setMessages([]); setPartnerLeft(false); setBusy(false); setShowEmoji(false); setScreen('home')
   }
 
-  return <div className="app-shell">
+  return <div className={`app-shell screen-${screen}`}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="topbar">
       <button className="brand" onClick={() => screen === 'chat' ? leaveChat() : setScreen('home')}><span className="brand-mark"><MessageCircle size={21}/></span><span>we<span className="brand-accent">talk</span><small style={{display:"block",fontSize:9,letterSpacing:"2px",lineHeight:1.35,marginTop:4,whiteSpace:"nowrap",opacity:0.78}}>TALK LIKE NOBODY'S WATCHING</small></span></button>
@@ -332,22 +408,39 @@ export default function App() {
       <div className="hero-art"><div className="india-banner-wrap"><div className="india-friends-banner"><div className="india-banner-title">Connect with Indian Friends</div><div className="india-banner-subtitle">MEET NEW PEOPLE · SHARE STORIES · MAKE FRIENDS</div></div><span className="india-flag" aria-label="Indian flag">🇮🇳</span></div><div className="love-lust-banner"><div className="love-lust-title">LOVE <span>✦</span> LUST</div><div className="love-lust-tagline">Strangers Today. Stories Tonight.</div><div className="love-lust-subtitle">No Names. No Judgement. Just Real Connections.</div></div><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="glow-core"><div className="core-icon"><MessageCircle size={58}/><span className="core-spark">✦</span></div></div><div className="float-card float-top"><span className="avatar avatar-purple">A</span><div><b>Alex, 24</b><small>Just joined the chat</small></div><span className="live-dot"/></div><div className="float-card float-bottom"><span className="avatar avatar-pink">J</span><div><b>Jamie, 28</b><small>“Hey! How's your day?”</small></div><span className="tiny-heart">♥</span></div><div className="art-caption">A little less scrolling. A little more connecting.</div></div>
     </main>}
 
+    {screen === 'friends' && <main className="friends-page">
+      <div className="friends-heading"><button className="secondary-button" onClick={()=>setScreen('chat')}><ArrowRight size={16} style={{transform:'rotate(180deg)'}}/> Back to chat</button><div><h2>My <span>Friends</span></h2><p>Your accepted connections and friend requests.</p></div><button className="icon-button" onClick={()=>loadFriends().catch(e=>setError(e.message))} title="Refresh"><Search size={18}/></button></div>
+      {error && <div className="error-note">{error}</div>}
+      <section className="friends-section"><h3>Friend Requests</h3>
+        {friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length===0 && <p className="friends-empty">No new friend requests.</p>}
+        {friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).map(r=>{const person=friendProfiles[r.requester_id]||{};return <div className="friend-row" key={r.id}><div className="friend-avatar">{person.avatar?<img src={person.avatar} alt=""/>:<UserRound/>}</div><div className="friend-details"><b>{person.display_name||'We Talk user'}</b><small>{person.age?`${person.age} years old`:'Member'} · Wants to be friends</small></div><button className="friend-accept" onClick={()=>acceptFriendRequest(r.id)} disabled={friendActionBusy}><UserCheck size={16}/> Accept</button></div>})}
+      </section>
+      <section className="friends-section"><h3>My Friends</h3>
+        {friendRequests.filter(r=>r.status==='accepted').length===0 && <p className="friends-empty">You haven't added any friends yet.</p>}
+        {friendRequests.filter(r=>r.status==='accepted').map(r=>{const id=r.requester_id===user?.id?r.recipient_id:r.requester_id;const person=friendProfiles[id]||{};return <div className="friend-row" key={r.id}><div className="friend-avatar">{person.avatar?<img src={person.avatar} alt=""/>:<UserRound/>}</div><div className="friend-details"><b>{person.display_name||'We Talk user'}</b><small>{person.age?`${person.age} years old`:'Member'} · Friends</small></div><button type="button" className="friend-chat-button" onClick={()=>openFriendChat(id)} disabled={busy}><MessageCircle size={15}/> Chat</button><span className="friend-accepted"><CheckCircle2 size={15}/> Accepted</span></div>})}
+      </section>
+      <section className="friends-section"><h3>Sent Requests</h3>
+        {friendRequests.filter(r=>r.status==='pending' && r.requester_id===user?.id).length===0 && <p className="friends-empty">No pending sent requests.</p>}
+        {friendRequests.filter(r=>r.status==='pending' && r.requester_id===user?.id).map(r=>{const person=friendProfiles[r.recipient_id]||{};return <div className="friend-row" key={r.id}><div className="friend-avatar">{person.avatar?<img src={person.avatar} alt=""/>:<UserRound/>}</div><div className="friend-details"><b>{person.display_name||'We Talk user'}</b><small>Friend request sent</small></div><span className="friend-pending">Pending</span></div>})}
+      </section>
+    </main>}
+
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
 
-    {screen === 'chat' && <main className="chat-layout"><section className="chat-panel">
-      <div className="chat-head"><div className="chat-person"><button type="button" className="partner-avatar-button" onClick={()=>setShowPartnerProfile(true)} aria-label="View partner profile photo">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt="Partner profile"/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}</button><button type="button" className="partner-name-button" onClick={()=>setShowPartnerProfile(true)}><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></button></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button><a role="menuitem" href="mailto:support.wetalk@gmail.com" style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',borderRadius:8,color:'#fff',textDecoration:'none'}}><Mail size={16}/> Contact Support</a></div>}<button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div></div>
+    {screen === 'chat' && <main className="chat-layout"><div className="chat-brand-bar"><div className="chat-brand-lockup"><div className="chat-brand-name">WeTalkIndia</div><div className="chat-brand-tagline">Like Nobody’s Watching</div></div><button type="button" className="chat-my-friends-button" onClick={()=>{setError('');loadFriends().then(()=>setScreen('friends')).catch(e=>setError(e.message))}}><Users size={16}/> My Friends <span>{friendRequests.filter(r=>r.status==='pending' && r.recipient_id===user?.id).length || ''}</span></button></div><section className="chat-panel">
+      <div className="chat-head"><div className="chat-person"><button type="button" className="partner-avatar-button" onClick={()=>setShowPartnerProfile(true)} aria-label="View partner profile photo">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt="Partner profile"/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}</button><button type="button" className="partner-name-button" onClick={()=>setShowPartnerProfile(true)}><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></button><button type="button" className={`friend-request-icon ${currentFriendRequest()?.status==='accepted'?'is-friend':''}`} title={currentFriendRequest()?.status==='accepted'?'Already friends':currentFriendRequest()?.requester_id===user?.id?'Request sent':'Send or accept friend request'} onClick={sendFriendRequest} disabled={friendActionBusy || currentFriendRequest()?.status==='accepted'}>{currentFriendRequest()?.status==='accepted'?<UserCheck size={19}/>:<UserPlus size={19}/>}</button></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button><a role="menuitem" href="mailto:support.wetalk@gmail.com" style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',borderRadius:8,color:'#fff',textDecoration:'none'}}><Mail size={16}/> Contact Support</a></div>}<button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div></div>
       <div className="chat-messages">
-        {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Reconnect whenever you're ready.</span></div>}
+        {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Find New whenever you're ready.</span></div>}
         {!partnerLeft && messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body?.startsWith(imagePrefix) ? (m.displayPhotoUrl ? <a href={m.displayPhotoUrl} target="_blank" rel="noreferrer"><img className="chat-photo" src={m.displayPhotoUrl} alt="Shared photo"/></a> : 'Photo unavailable') : m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
         <div ref={bottomRef}/>
       </div>
       <form className={`composer ${partnerLeft ? 'composer-ended' : ''}`} onSubmit={sendMessage}>
-        {partnerLeft && <button type="button" className="reconnect-button" onClick={reconnectChat} disabled={busy}><Search size={17}/>{busy ? 'Searching…' : 'Reconnect'}</button>}
+        {partnerLeft && <button type="button" className="reconnect-button" onClick={reconnectChat} disabled={busy}><Search size={17}/>{busy ? 'Searching…' : 'Find New'}</button>}
         <input value={draft} onChange={e=>setDraft(e.target.value)} placeholder={partnerLeft ? 'Chat ended' : (uploading ? 'Uploading photo…' : 'Write a message...')} maxLength={2000} disabled={partnerLeft}/>
         {!partnerLeft && <button className="send-button" type="submit" disabled={!draft.trim() || uploading}><Send size={18}/></button>}
         <input id="chatPhotoInput" hidden type="file" accept="image/*" onChange={sendPhoto}/><input id="chatCameraInput" hidden type="file" accept="image/*" capture="environment" onChange={sendPhoto}/>
         <div className="composer-tools">
-          <button type="button" className="composer-icon" title="Choose photo" onClick={() => document.getElementById('chatPhotoInput')?.click()} disabled={uploading || partnerLeft}><ImagePlus size={21}/></button><button type="button" className="composer-icon" title="Take a photo" onClick={() => document.getElementById('chatCameraInput')?.click()} disabled={uploading || partnerLeft}><Camera size={20}/></button>
+          <div className="media-menu-wrap"><button type="button" className="composer-icon" title="Add photo" onClick={()=>setShowMediaMenu(v=>!v)} disabled={uploading || partnerLeft}><Plus size={23}/></button>{showMediaMenu && <div className="media-pop"><button type="button" onClick={()=>{setShowMediaMenu(false);document.getElementById('chatPhotoInput')?.click()}}><ImagePlus size={17}/> Gallery</button><button type="button" onClick={()=>{setShowMediaMenu(false);document.getElementById('chatCameraInput')?.click()}}><Camera size={17}/> Take Photo</button></div>}</div>
           <button type="button" className="composer-icon" title="Choose emoji" onClick={() => setShowEmoji(v=>!v)} disabled={partnerLeft}><Smile size={21}/></button>
         </div>
         {showEmoji && !partnerLeft && <div className="emoji-pop emoji-picker"><div className="emoji-tabs">{Object.keys(emojiGroups).map(tab=><button type="button" className={emojiTab===tab?'active':''} key={tab} onClick={()=>setEmojiTab(tab)}>{tab}</button>)}</div><div className="emoji-grid">{emojis.map((em,i)=><button type="button" key={`${emojiTab}-${i}`} onClick={()=>addEmoji(em)}>{em}</button>)}</div></div>}
@@ -355,7 +448,7 @@ export default function App() {
       {error && <div className="chat-error">{error}{reportSubmitted && <> <a href="mailto:support.wetalk@gmail.com" style={{color:'inherit',fontWeight:700,textDecoration:'underline'}}>Contact Support</a></>}</div>}
     </section><aside className="chat-aside"><div className="aside-icon"><ShieldCheck size={24}/></div><h3>Your space.<br/><span>Your rules.</span></h3><p>Keep personal details private. Only share photos you're comfortable sharing. Leave any chat instantly.</p><button onClick={()=>setShowSafety(true)}>Safety tips <ArrowRight size={15}/></button></aside></main>}
 
-    <footer className="footer" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px 22px',flexWrap:'wrap'}}>
+    {screen === 'home' && <footer className="footer" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px 22px',flexWrap:'wrap'}}>
       <span>© 2026 We Talk</span><span>Made for meaningful moments <Heart size={12}/></span><span>Text chat only · No calls</span>
       <nav aria-label="Footer navigation" style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'10px 20px',flexWrap:'wrap',width:'100%',paddingTop:12,borderTop:'1px solid rgba(255,255,255,.12)'}}>
         <button type="button" onClick={goHome} className="footer-legal-link" style={{border:0,background:"transparent",padding:0,color:"inherit",font:"inherit",textDecoration:"underline",cursor:"pointer"}}>Home</button>
@@ -365,7 +458,7 @@ export default function App() {
         <button type="button" onClick={()=>setLegalModal('guidelines')} className="footer-legal-link" style={{border:0,background:"transparent",padding:0,color:"inherit",font:"inherit",textDecoration:"underline",cursor:"pointer"}}>Community Guidelines</button>
         <a href="mailto:support.wetalk@gmail.com" className="footer-legal-link" style={{border:0,background:"transparent",padding:0,color:"inherit",font:"inherit",textDecoration:"underline",cursor:"pointer"}}>Contact Support</a>
       </nav>
-    </footer>
+    </footer>}
     {legalModal && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title" onClick={()=>setLegalModal('')}>
       <div className="safety-modal" onClick={e=>e.stopPropagation()} style={{width:'min(680px, calc(100vw - 32px))',maxHeight:'82vh',overflowY:'auto',textAlign:'left'}}>
         <button className="modal-close" aria-label="Close" onClick={()=>setLegalModal('')}><X size={18}/></button>
