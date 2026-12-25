@@ -295,8 +295,9 @@ export default function App() {
   return <div className="app-shell">
     <style>{`
       @media (max-width: 600px) {
-        .hero-art { height: 560px !important; min-height: 560px !important; position: relative !important; margin-bottom: 18px !important; }
-        .hero-art .float-top { top: 24% !important; right: 3% !important; left: auto !important; transform: none !important; z-index: 5 !important; }
+        .hero-art { height: 500px !important; min-height: 500px !important; position: relative !important; margin-top: 0 !important; margin-bottom: 18px !important; }
+        .hero-art .love-lust-banner { position: absolute !important; top: 0 !important; left: 0 !important; right: 0 !important; transform: none !important; margin: 0 !important; }
+        .hero-art .float-top { top: 34% !important; right: 3% !important; left: auto !important; transform: none !important; z-index: 5 !important; }
         .hero-art .float-bottom { bottom: 23% !important; left: 3% !important; right: auto !important; z-index: 5 !important; }
         .hero-art .india-connect-note { bottom: 2% !important; left: 50% !important; transform: translateX(-50%) !important; width: calc(100% - 28px) !important; max-width: none !important; box-sizing: border-box !important; padding: 9px 10px !important; z-index: 6 !important; }
         .hero-art .india-connect-note > div:first-child { font-size: 14px !important; line-height: 1.35 !important; }
