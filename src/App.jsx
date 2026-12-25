@@ -353,11 +353,19 @@ export default function App() {
       const { data: signed } = await supabase.storage.from('chat-photos').createSignedUrl(match.partner_avatar, 60 * 60)
       partnerAvatar = signed?.signedUrl || ''
     }
-    let partnerGender = match.partner_gender || 'Prefer not to say'
-    if (partnerGender === 'Friend') {
-      const { data: partnerProfile } = await supabase.from('profiles').select('gender').eq('id', match.partner_id).maybeSingle()
-      partnerGender = partnerProfile?.gender || 'Prefer not to say'
-    }
+    // Always read the matched user's saved profile gender. Different matching
+    // RPC paths can return different partner_gender values on each side.
+    const { data: partnerProfile, error: partnerProfileError } = await supabase
+      .from('profiles')
+      .select('gender')
+      .eq('id', match.partner_id)
+      .maybeSingle()
+    const rpcPartnerGender = ['Male', 'Female'].includes(match.partner_gender)
+      ? match.partner_gender
+      : 'Prefer not to say'
+    const partnerGender = ['Male', 'Female'].includes(partnerProfile?.gender)
+      ? partnerProfile.gender
+      : rpcPartnerGender
     setPartner({ id: match.partner_id, name: match.partner_name || 'Stranger', age: match.partner_age || null, gender: partnerGender, avatar: partnerAvatar })
     setPartnerLeft(false); setEndedByMe(false); setMessages([]); setDraft(''); setShowEmoji(false); setError('')
     const { data, error: readError } = await supabase.from('messages').select('*').eq('room_id', match.room_id).order('created_at')
