@@ -35,6 +35,8 @@ export default function App() {
   const [showEmoji, setShowEmoji] = useState(false)
   const [emojiTab, setEmojiTab] = useState('Smileys')
   const [showSafety, setShowSafety] = useState(false)
+  const [showPrivacyNotice, setShowPrivacyNotice] = useState(false)
+  const [privacyAccepted, setPrivacyAccepted] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [reportSubmitted, setReportSubmitted] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -172,7 +174,16 @@ export default function App() {
     }
   }
 
-  async function startChat() { await beginMatching(false) }
+  async function startChat() {
+    if (!privacyAccepted) { setShowPrivacyNotice(true); return }
+    await beginMatching(false)
+  }
+
+  async function acceptPrivacyAndStart() {
+    setPrivacyAccepted(true)
+    setShowPrivacyNotice(false)
+    await beginMatching(false)
+  }
 
   function handlePartnerDisconnect(disconnectedRoom) {
     // Do not start another match automatically. Let the user choose Reconnect.
@@ -285,7 +296,7 @@ export default function App() {
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="topbar">
       <button className="brand" onClick={() => screen === 'chat' ? leaveChat() : setScreen('home')}><span className="brand-mark"><MessageCircle size={21}/></span><span>we<span className="brand-accent">talk</span><small style={{display:"block",fontSize:9,letterSpacing:"2px",lineHeight:1.35,marginTop:4,whiteSpace:"nowrap",opacity:0.78}}>TALK LIKE NOBODY'S WATCHING</small></span></button>
-      <div className="top-right"><span className={`connection ${configured && status === 'Connected' ? 'online' : ''}`}>{configured && status === 'Connected' ? <Wifi size={14}/> : <WifiOff size={14}/>} {configured ? status : 'Setup required'}</span><button className="icon-button" onClick={() => setShowSafety(true)} aria-label="Safety"><ShieldCheck size={19}/></button></div>
+      <div className="top-right"><a href="mailto:support.wetalk@gmail.com" className="support-link" style={{display:"inline-flex",alignItems:"center",gap:6,color:"inherit",textDecoration:"none",fontSize:13,fontWeight:650,whiteSpace:"nowrap"}}><Mail size={15}/> Support</a><span className={`connection ${configured && status === 'Connected' ? 'online' : ''}`}>{configured && status === 'Connected' ? <Wifi size={14}/> : <WifiOff size={14}/>} {configured ? status : 'Setup required'}</span><button className="icon-button" onClick={() => setShowSafety(true)} aria-label="Safety"><ShieldCheck size={19}/></button></div>
     </header>
 
     {screen === 'home' && <main className="hero-wrap">
@@ -302,7 +313,7 @@ export default function App() {
           <div className="privacy-line"><ShieldCheck size={14}/> Only adults 18+ · Your exact age is shown to your chat partner.</div>
         </div>
       </div>
-      <div className="hero-art"><div className="love-lust-banner"><div className="love-lust-title">LOVE <span>✦</span> LUST</div><div className="love-lust-tagline">Strangers Today. Stories Tonight.</div><div className="love-lust-subtitle">No Names. No Judgement. Just Real Connections.</div></div><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="glow-core"><div className="core-icon"><MessageCircle size={58}/><span className="core-spark">✦</span></div></div><div className="float-card float-top"><span className="avatar avatar-purple">A</span><div><b>Alex, 24</b><small>Just joined the chat</small></div><span className="live-dot"/></div><div className="float-card float-bottom"><span className="avatar avatar-pink">J</span><div><b>Jamie, 28</b><small>“Hey! How's your day?”</small></div><span className="tiny-heart">♥</span></div><div className="art-caption">A little less scrolling. A little more connecting.</div></div>
+      <div className="hero-art"><div className="love-lust-banner"><div className="love-lust-title">LOVE <span>✦</span> LUST</div><div className="love-lust-tagline">Strangers Today. Stories Tonight.</div><div className="love-lust-subtitle">No Names. No Judgement. Just Real Connections.</div></div><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="glow-core"><div className="core-icon"><MessageCircle size={58}/><span className="core-spark">✦</span></div></div><div className="float-card float-top" style={{transform:"translate(10px, 0px)"}}><span className="avatar avatar-purple">A</span><div><b>Alex, 24</b><small>Just joined the chat</small></div><span className="live-dot"/></div><div className="float-card float-bottom"><span className="avatar avatar-pink">J</span><div><b>Jamie, 28</b><small>“Hey! How's your day?”</small></div><span className="tiny-heart">♥</span></div><div className="india-connect-note" style={{position:"absolute",left:"50%",bottom:"7%",transform:"translateX(-50%)",width:"max-content",maxWidth:"92%",textAlign:"center",zIndex:4,padding:"10px 18px",borderRadius:16,background:"rgba(16, 13, 34, .72)",border:"1px solid rgba(255,255,255,.12)",boxShadow:"0 8px 28px rgba(0,0,0,.22)",backdropFilter:"blur(10px)"}}><div style={{fontSize:15,fontWeight:800,letterSpacing:".2px",color:"#fff"}}>Connect with Indian Friends <span role="img" aria-label="Indian flag">🇮🇳</span></div><div style={{fontSize:10,letterSpacing:".7px",marginTop:4,color:"rgba(255,255,255,.72)"}}>MEET NEW PEOPLE · SHARE STORIES · MAKE FRIENDS</div></div><div className="art-caption">A little less scrolling. A little more connecting.</div></div>
     </main>}
 
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
@@ -329,6 +340,8 @@ export default function App() {
     </section><aside className="chat-aside"><div className="aside-icon"><ShieldCheck size={24}/></div><h3>Your space.<br/><span>Your rules.</span></h3><p>Keep personal details private. Only share photos you're comfortable sharing. Leave any chat instantly.</p><button onClick={()=>setShowSafety(true)}>Safety tips <ArrowRight size={15}/></button></aside></main>}
 
     <footer className="footer"><span>© 2026 We Talk</span><span>Made for meaningful moments <Heart size={12}/></span><span>Text chat only · No calls</span><a href="mailto:support.wetalk@gmail.com" style={{color:'inherit',textDecoration:'underline',fontWeight:700}}>Contact Support</a></footer>
+    {showPrivacyNotice && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="privacy-title"><div className="safety-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="Close privacy notice" onClick={()=>setShowPrivacyNotice(false)}><X size={18}/></button><div className="safety-icon"><ShieldCheck size={26}/></div><h2 id="privacy-title">Rules &amp; Privacy</h2><p>Please read these guidelines before starting a conversation on We Talk.</p><ul><li>We Talk is for adults aged 18 and over. Your age is self-declared.</li><li>Be respectful. Harassment, threats, hate speech, and abusive behaviour are not allowed.</li><li>Do not share passwords, bank details, UPI PINs, OTPs, or other sensitive financial information.</li><li>Your chats and photos are private from other users, but We Talk administrators may access them when necessary for safety or support.</li><li>Chats are not end-to-end encrypted. Only share photos you are comfortable sharing.</li><li>You can report or block a user and leave a conversation at any time.</li></ul><button className="primary-button" onClick={acceptPrivacyAndStart}>I Agree &amp; Continue <CheckCircle2 size={18}/></button><button className="secondary-button" style={{width:'100%',marginTop:10}} onClick={()=>setShowPrivacyNotice(false)}>Cancel</button></div></div>}
+
     {showSafety && <div className="modal-backdrop" onClick={()=>setShowSafety(false)}><div className="safety-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowSafety(false)}><X size={18}/></button><div className="safety-icon"><ShieldCheck size={26}/></div><h2>Keep it kind. Keep it safe.</h2><p>We Talk is intended for adults aged 18 and over.</p><ul><li>Age is self-declared and is not identity-verified.</li><li>Never share passwords, financial details, or your home address.</li><li>Only share photos you're comfortable sharing with a stranger.</li><li>Chat photos are stored privately and shown through temporary access links. Chats are not end-to-end encrypted.</li><li>Leave the conversation whenever you feel uncomfortable.</li></ul><button className="primary-button" onClick={()=>setShowSafety(false)}>Got it <CheckCircle2 size={18}/></button></div></div>}
   </div>
 }
