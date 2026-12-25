@@ -78,3 +78,79 @@
   .setup-card .choice{font-size:11.5px;font-weight:700}
   .setup-card .primary-button{font-size:14px}
 }
+
+
+/* Chat-only viewport: keep the composer visible and hide the site footer. */
+.app-shell.screen-chat{
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  padding-bottom:env(safe-area-inset-bottom, 0px);
+}
+.app-shell.screen-chat .topbar{flex:0 0 86px;width:100%;}
+.app-shell.screen-chat .chat-layout{
+  flex:1 1 auto;
+  min-height:0;
+  height:0;
+  margin:0 auto;
+  width:100%;
+  padding-top:14px;
+  padding-bottom:14px;
+  overflow:hidden;
+}
+.app-shell.screen-chat .chat-panel{height:100%;min-height:0;}
+.app-shell.screen-chat .chat-messages{min-height:0;max-height:none;overscroll-behavior:contain;}
+.app-shell.screen-chat .composer{flex:0 0 auto;}
+.app-shell.screen-chat .footer{display:none!important;}
+@media(max-width:850px){
+  .app-shell.screen-chat .topbar{flex-basis:72px;}
+  .app-shell.screen-chat .chat-layout{padding-top:8px;padding-bottom:8px;}
+  .app-shell.screen-chat .chat-panel{min-height:0;height:100%;}
+}
+@media(max-width:520px){
+  .app-shell.screen-chat .topbar{flex-basis:72px;}
+  .app-shell.screen-chat .chat-layout{margin:0 auto;padding:0 8px 8px;min-height:0;}
+  .app-shell.screen-chat .chat-panel{min-height:0;height:100%;}
+  .app-shell.screen-chat .chat-messages{flex:1 1 auto;min-height:0;max-height:none;padding:14px 12px;}
+  .app-shell.screen-chat .composer{margin:0 8px 8px;}
+}
+
+/* Friends, friend requests and combined media picker */
+.my-friends-button{width:100%;min-height:43px;margin-top:10px;border:1px solid #a77aff55;border-radius:11px;background:#8c5aff12;color:#d5c2ff;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;font-weight:700}
+.my-friends-button span{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#a66aff;color:#fff;font-size:10px;display:grid;place-items:center}
+.friend-request-icon{width:35px;height:35px;flex:0 0 35px;border:1px solid #a77aff55;border-radius:11px;background:#8c5aff18;color:#c6a4ff;display:grid;place-items:center;margin-left:2px}
+.friend-request-icon:disabled{opacity:.85}.friend-request-icon.is-friend{color:#80e4b2;border-color:#80e4b255;background:#80e4b211}
+.media-menu-wrap{position:relative;display:flex}.media-pop{position:absolute;right:0;bottom:48px;z-index:20;min-width:145px;padding:6px;border:1px solid #ffffff20;border-radius:12px;background:#211c35;box-shadow:0 12px 35px #0009;display:grid;gap:3px}.media-pop button{display:flex;align-items:center;gap:9px;padding:10px;border:0;border-radius:8px;background:transparent;color:#eee8ff;text-align:left;font-size:11px;white-space:nowrap}.media-pop button:hover{background:#ffffff12}
+.friends-page{width:min(760px,calc(100% - 34px));min-height:calc(100vh - 170px);margin:30px auto 45px;position:relative;z-index:1}.friends-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}.friends-heading>div{flex:1}.friends-heading h2{font:700 30px 'Space Grotesk';margin:0;color:#fff}.friends-heading h2 span{background:linear-gradient(95deg,#b78aff,#e28bd2);-webkit-background-clip:text;background-clip:text;color:transparent}.friends-heading p{margin:5px 0 0;color:#a9a3b9;font-size:12px}.friends-heading .secondary-button{margin:0;white-space:nowrap}.friends-section{padding:18px;margin:14px 0;border:1px solid #ffffff16;border-radius:16px;background:#171528c9}.friends-section h3{font:700 15px 'Space Grotesk';margin:0 0 13px;color:#e8ddff}.friends-empty{font-size:12px;color:#928ba4;margin:0;padding:8px 0}.friend-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-top:1px solid #ffffff10}.friend-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:13px;overflow:hidden;display:grid;place-items:center;background:#8c5aff22;color:#c5a7ff}.friend-avatar img{width:100%;height:100%;object-fit:cover}.friend-details{flex:1;min-width:0}.friend-details b{display:block;font-size:12px;color:#f1edfa}.friend-details small{display:block;margin-top:4px;font-size:10px;color:#9e97b1}.friend-accept{display:flex;align-items:center;gap:6px;padding:9px 11px;border:0;border-radius:9px;background:#8756e9;color:white;font-size:10px;font-weight:700}.friend-accepted,.friend-pending{display:flex;align-items:center;gap:5px;font-size:10px;white-space:nowrap}.friend-accepted{color:#83e5b5}.friend-pending{color:#d0b0ff}
+@media(max-width:520px){.friends-page{width:calc(100% - 24px);margin:20px auto 30px}.friends-heading h2{font-size:25px}.friends-section{padding:14px}.friend-row{gap:8px}.friend-accept{padding:8px 9px}.chat-head .chat-person{min-width:0}.partner-name-button{min-width:0}.friend-request-icon{width:32px;height:32px;flex-basis:32px}}
+.friend-chat-button{display:flex;align-items:center;gap:5px;padding:8px 10px;border:1px solid #a77aff55;border-radius:9px;background:#8c5aff14;color:#d4bdff;font-size:10px;font-weight:700;white-space:nowrap}
+@media(max-width:520px){.friend-chat-button{padding:7px 8px}.friend-accepted{font-size:9px}}
+
+
+/* Chat brand strip: sits above the chat panel, with My Friends aligned right. */
+.chat-layout{display:flex;flex-direction:column;gap:12px;}
+.chat-brand-bar{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 15px;border:1px solid rgba(115,220,154,.20);border-radius:15px;background:linear-gradient(110deg,rgba(18,45,31,.92),rgba(20,19,35,.96));box-shadow:0 10px 28px rgba(0,0,0,.20);}
+.chat-brand-lockup{min-width:0;display:flex;flex-direction:column;gap:2px;}
+.chat-brand-name{font-family:'DM Sans',sans-serif;font-size:22px;font-weight:800;font-style:italic;letter-spacing:-.7px;line-height:1.05;color:#55d98a;}
+.chat-brand-tagline{font-size:9px;letter-spacing:.45px;color:#e0e9e3;opacity:.88;}
+.chat-my-friends-button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 13px;border:1px solid rgba(85,217,138,.38);border-radius:11px;background:#174a32;color:#a2f0bd;font-size:11px;font-weight:750;white-space:nowrap;cursor:pointer;}
+.chat-my-friends-button span{min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#55d98a;color:#082415;font-size:10px;display:grid;place-items:center;}
+.chat-layout .chat-panel{width:100%;min-width:0;flex:1 1 auto;}
+@media(max-width:520px){.chat-layout{gap:8px}.chat-brand-bar{padding:9px 10px;border-radius:12px}.chat-brand-name{font-size:19px}.chat-brand-tagline{font-size:8px}.chat-my-friends-button{min-height:35px;padding:0 9px;font-size:10px;gap:5px}.chat-layout .chat-panel{min-height:0}}
+
+/* India banner mobile correction: subtitle remains below the title; flag stays outside the card. */
+.india-banner-wrap{width:min(100% - 20px,440px);max-width:calc(100% - 20px);display:flex;align-items:center;justify-content:center;gap:8px;}
+.india-friends-banner{flex:1 1 auto;width:auto;max-width:none;min-width:0;}
+.india-banner-title{display:block;white-space:normal;}
+.india-banner-subtitle{display:block;white-space:normal;overflow-wrap:anywhere;}
+.india-flag{display:block;flex:0 0 auto;font-size:34px;line-height:1;}
+@media(max-width:520px){.india-banner-wrap{top:2px;width:calc(100% - 20px);max-width:calc(100% - 20px);gap:7px}.india-friends-banner{padding:8px 8px}.india-banner-title{font-size:12px;line-height:1.25}.india-banner-subtitle{font-size:7px;letter-spacing:.35px;line-height:1.4;margin-top:4px}.india-flag{font-size:34px}}
+/* Keep the safety sidebar beside the chat on desktop; brand strip spans above both. */
+.chat-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:auto minmax(0,1fr);align-items:stretch;}
+.chat-brand-bar{grid-column:1 / -1;grid-row:1;}
+.chat-layout .chat-panel{grid-column:1;grid-row:2;}
+.chat-layout .chat-aside{grid-column:2;grid-row:2;}
+@media(max-width:850px){.chat-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.chat-layout .chat-panel{grid-column:1;grid-row:2}.chat-layout .chat-aside{display:none}}
