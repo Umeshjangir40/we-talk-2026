@@ -27,3 +27,54 @@
 .composer-ended input{color:#8f89a2;cursor:not-allowed}
 .reconnect-hint{margin-top:15px;color:#a7a0b9;font-size:11px}
 @media(max-width:520px){.composer{gap:5px;padding:7px}.reconnect-button{padding:9px 10px;font-size:10px}.composer-tools{gap:1px}.composer-tools .composer-icon{width:30px}}
+
+
+/* India banner: responsive card with the flag sitting outside it */
+.hero-art{isolation:isolate}
+.india-banner-wrap{position:absolute;z-index:6;top:0;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;width:max-content;max-width:calc(100% - 16px)}
+.india-friends-banner{min-width:0;text-align:center;padding:9px 13px;border-radius:13px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.india-banner-title{font-size:14px;font-weight:700;letter-spacing:.2px;white-space:normal}
+.india-banner-subtitle{font-size:9px;letter-spacing:1.1px;opacity:.72;margin-top:4px;white-space:normal}
+.india-flag{font-size:29px;line-height:1;flex:0 0 auto;filter:drop-shadow(0 3px 8px #0008)}
+.partner-avatar-button,.partner-name-button{padding:0;border:0;background:transparent;color:inherit;text-align:left}
+.partner-avatar-button{display:grid;place-items:center;border-radius:13px;cursor:pointer}
+.partner-avatar-button:focus-visible,.partner-name-button:focus-visible{outline:2px solid #b78aff;outline-offset:3px}
+.partner-name-button{display:flex;flex-direction:column;gap:4px;cursor:pointer}
+.partner-name-button small{color:#8f89a2;font-size:10px}
+.partner-profile-modal{width:min(360px,100%);padding:27px 22px 24px;border-radius:22px;border:1px solid #ffffff20;background:#19172a;position:relative;box-shadow:0 25px 90px #0009;text-align:center}
+.partner-profile-photo,.partner-profile-placeholder{width:min(260px,75vw);height:min(260px,75vw);max-width:260px;max-height:260px;border-radius:20px;object-fit:cover;margin:8px auto 17px;border:1px solid #ffffff24}
+.partner-profile-placeholder{display:grid;place-items:center;background:linear-gradient(145deg,#9e6bff,#6445ca);color:white}
+.partner-profile-modal h2{font:700 22px 'Space Grotesk';margin:0 0 5px;color:#fff}
+.partner-profile-modal p{font-size:12px;color:#aaa4b9;margin:0}
+@media(max-width:850px){.india-banner-wrap{top:0}}
+@media(max-width:520px){
+  .hero-art{height:315px}
+  .india-banner-wrap{top:0;gap:6px;max-width:100%;width:max-content}
+  .india-friends-banner{padding:8px 9px;max-width:calc(100vw - 74px)}
+  .india-banner-title{font-size:12px;line-height:1.25}
+  .india-banner-subtitle{font-size:7px;letter-spacing:.65px;line-height:1.35}
+  .india-flag{font-size:31px}
+  .float-top{top:75px}
+  .float-bottom{bottom:24px}
+}
+
+/* Main-page form labels and actions: clearer, slightly larger typography */
+.setup-card .field-label{
+  font-size:13px;
+  font-weight:700;
+  color:#ded8ed;
+  letter-spacing:.1px;
+}
+.setup-card .choice{
+  font-size:12px;
+  font-weight:650;
+}
+.setup-card .primary-button{
+  font-size:14px;
+  font-weight:750;
+}
+@media(max-width:520px){
+  .setup-card .field-label{font-size:13px}
+  .setup-card .choice{font-size:11.5px;font-weight:700}
+  .setup-card .primary-button{font-size:14px}
+}
