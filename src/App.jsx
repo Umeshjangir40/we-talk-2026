@@ -293,6 +293,17 @@ export default function App() {
   function addEmoji(emoji) { setDraft(v => v + emoji) }
 
   return <div className="app-shell">
+    <style>{`
+      @media (max-width: 600px) {
+        .hero-art { height: 560px !important; min-height: 560px !important; position: relative !important; margin-bottom: 18px !important; }
+        .hero-art .float-top { top: 24% !important; right: 3% !important; left: auto !important; transform: none !important; z-index: 5 !important; }
+        .hero-art .float-bottom { bottom: 23% !important; left: 3% !important; right: auto !important; z-index: 5 !important; }
+        .hero-art .india-connect-note { bottom: 2% !important; left: 50% !important; transform: translateX(-50%) !important; width: calc(100% - 28px) !important; max-width: none !important; box-sizing: border-box !important; padding: 9px 10px !important; z-index: 6 !important; }
+        .hero-art .india-connect-note > div:first-child { font-size: 14px !important; line-height: 1.35 !important; }
+        .hero-art .india-connect-note > div:last-child { font-size: 9px !important; line-height: 1.4 !important; }
+        .hero-art .art-caption { display: none !important; }
+      }
+    `}</style>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <header className="topbar">
       <button className="brand" onClick={() => screen === 'chat' ? leaveChat() : setScreen('home')}><span className="brand-mark"><MessageCircle size={21}/></span><span>we<span className="brand-accent">talk</span><small style={{display:"block",fontSize:9,letterSpacing:"2px",lineHeight:1.35,marginTop:4,whiteSpace:"nowrap",opacity:0.78}}>TALK LIKE NOBODY'S WATCHING</small></span></button>
