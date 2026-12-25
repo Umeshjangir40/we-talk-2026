@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera } from 'lucide-react'
+import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera, MoreVertical, Flag, Ban } from 'lucide-react'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -35,6 +35,7 @@ export default function App() {
   const [showEmoji, setShowEmoji] = useState(false)
   const [emojiTab, setEmojiTab] = useState('Smileys')
   const [showSafety, setShowSafety] = useState(false)
+  const [showUserMenu, setShowUserMenu] = useState(false)
   const [uploading, setUploading] = useState(false)
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
@@ -241,6 +242,35 @@ export default function App() {
     try { setUploading(true); setError(''); const photoPath = await uploadFile(file, 'chat'); await sendBody(imagePrefix + photoPath) }
     catch (err) { setError(err.message) } finally { setUploading(false) }
   }
+  async function reportPartner() {
+    setShowUserMenu(false)
+    if (!user || !partner?.id || !room) return
+    const reason = window.prompt('Why are you reporting this user? (Please keep it brief)')
+    if (reason === null) return
+    const cleanReason = reason.trim()
+    if (!cleanReason) { setError('Please enter a reason for the report.'); return }
+    try {
+      const { error: reportError } = await supabase.from('user_reports').insert({
+        reporter_id: user.id, reported_user_id: partner.id, room_id: room, reason: cleanReason.slice(0, 500)
+      })
+      if (reportError) throw reportError
+      setError('Report submitted. Thank you for helping keep We Talk safe.')
+    } catch (err) { setError(err.message || 'Could not submit report.') }
+  }
+
+  async function blockPartner() {
+    setShowUserMenu(false)
+    if (!user || !partner?.id) return
+    const confirmed = window.confirm(`Block ${partner.name || 'this user'}? You will leave this chat and should not be matched with them again.`)
+    if (!confirmed) return
+    try {
+      const { error: blockError } = await supabase.from('user_blocks').insert({ blocker_id: user.id, blocked_user_id: partner.id })
+      if (blockError && blockError.code !== '23505') throw blockError
+      await leaveChat()
+      setError('User blocked. You will not be matched with this person again.')
+    } catch (err) { setError(err.message || 'Could not block this user.') }
+  }
+
   async function leaveChat() {
     if (pollRef.current) clearInterval(pollRef.current)
     if (channelRef.current) { await supabase.removeChannel(channelRef.current); channelRef.current = null }
@@ -276,7 +306,7 @@ export default function App() {
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
 
     {screen === 'chat' && <main className="chat-layout"><section className="chat-panel">
-      <div className="chat-head"><div className="chat-person">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt=""/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}<div><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></div></div><button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div>
+      <div className="chat-head"><div className="chat-person">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt=""/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}<div><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></div></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button></div>}<button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div></div>
       <div className="chat-messages">
         {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Reconnect whenever you're ready.</span></div>}
         {!partnerLeft && messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body?.startsWith(imagePrefix) ? (m.displayPhotoUrl ? <a href={m.displayPhotoUrl} target="_blank" rel="noreferrer"><img className="chat-photo" src={m.displayPhotoUrl} alt="Shared photo"/></a> : 'Photo unavailable') : m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
