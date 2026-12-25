@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera, MoreVertical, Flag, Ban } from 'lucide-react'
+import { MessageCircle, ShieldCheck, Sparkles, ArrowRight, Send, X, Search, Heart, Smile, ImagePlus, UserRound, CheckCircle2, Wifi, WifiOff, LogOut, Pencil, Camera, MoreVertical, Flag, Ban, Mail } from 'lucide-react'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -36,6 +36,7 @@ export default function App() {
   const [emojiTab, setEmojiTab] = useState('Smileys')
   const [showSafety, setShowSafety] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const [reportSubmitted, setReportSubmitted] = useState(false)
   const [uploading, setUploading] = useState(false)
   const bottomRef = useRef(null)
   const channelRef = useRef(null)
@@ -254,8 +255,9 @@ export default function App() {
         reporter_id: user.id, reported_user_id: partner.id, room_id: room, reason: cleanReason.slice(0, 500)
       })
       if (reportError) throw reportError
+      setReportSubmitted(true)
       setError('Report submitted. Thank you for helping keep We Talk safe.')
-    } catch (err) { setError(err.message || 'Could not submit report.') }
+    } catch (err) { setReportSubmitted(false); setError(err.message || 'Could not submit report.') }
   }
 
   async function blockPartner() {
@@ -306,7 +308,7 @@ export default function App() {
     {screen === 'searching' && <main className="center-screen"><div className="search-orb"><Search size={34}/><span/></div><div className="eyebrow"><span className="pulse-dot"/> MATCHING IN PROGRESS</div><h2>Finding your <span>person</span>...</h2><p>We're looking for someone new to talk to.</p>{error && <div className="error-note">{error}</div>}<button className="secondary-button" onClick={leaveChat}><X size={17}/> Cancel search</button></main>}
 
     {screen === 'chat' && <main className="chat-layout"><section className="chat-panel">
-      <div className="chat-head"><div className="chat-person">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt=""/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}<div><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></div></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button></div>}<button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div></div>
+      <div className="chat-head"><div className="chat-person">{partner?.avatar ? <img className="chat-avatar" src={partner.avatar} alt=""/> : <span className="avatar avatar-purple"><UserRound size={20}/></span>}<div><b>{partner?.name || 'Stranger'}{partner?.age ? ` · ${partner.age}` : ''}</b><small>{partnerLeft ? 'Disconnected' : <><span className="live-dot"/> Connected · Say hello!</>}</small></div></div><div style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}><button type="button" className="icon-button" aria-label="User options" title="User options" onClick={()=>setShowUserMenu(v=>!v)}><MoreVertical size={20}/></button>{showUserMenu && <div role="menu" style={{position:'absolute',right:0,top:'calc(100% + 8px)',zIndex:30,minWidth:170,padding:6,borderRadius:12,background:'#171326',border:'1px solid rgba(255,255,255,.16)',boxShadow:'0 12px 30px rgba(0,0,0,.35)'}}><button type="button" role="menuitem" onClick={reportPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#fff',textAlign:'left',cursor:'pointer'}}><Flag size={16}/> Report User</button><button type="button" role="menuitem" onClick={blockPartner} style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',border:0,borderRadius:8,background:'transparent',color:'#ff9baf',textAlign:'left',cursor:'pointer'}}><Ban size={16}/> Block User</button><a role="menuitem" href="mailto:support.wetalk@gmail.com" style={{display:'flex',alignItems:'center',gap:9,width:'100%',padding:'11px 10px',borderRadius:8,color:'#fff',textDecoration:'none'}}><Mail size={16}/> Contact Support</a></div>}<button className="leave-button" onClick={leaveChat}><LogOut size={16}/> Leave chat</button></div></div>
       <div className="chat-messages">
         {partnerLeft && <div className="chat-ended"><div className="ended-symbol"><X size={28}/></div><h2>Stranger Left the Chat</h2><p>Chat Ended</p><span className="reconnect-hint">Tap Reconnect whenever you're ready.</span></div>}
         {!partnerLeft && messages.map(m => <div key={m.id} className={`message-row ${m.sender_id===user?.id?'mine':'theirs'}`}><div className="message-bubble">{m.body?.startsWith(imagePrefix) ? (m.displayPhotoUrl ? <a href={m.displayPhotoUrl} target="_blank" rel="noreferrer"><img className="chat-photo" src={m.displayPhotoUrl} alt="Shared photo"/></a> : 'Photo unavailable') : m.body}<small>{new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small></div></div>)}
@@ -323,10 +325,10 @@ export default function App() {
         </div>
         {showEmoji && !partnerLeft && <div className="emoji-pop emoji-picker"><div className="emoji-tabs">{Object.keys(emojiGroups).map(tab=><button type="button" className={emojiTab===tab?'active':''} key={tab} onClick={()=>setEmojiTab(tab)}>{tab}</button>)}</div><div className="emoji-grid">{emojis.map((em,i)=><button type="button" key={`${emojiTab}-${i}`} onClick={()=>addEmoji(em)}>{em}</button>)}</div></div>}
       </form>
-      {error && <div className="chat-error">{error}</div>}
+      {error && <div className="chat-error">{error}{reportSubmitted && <> <a href="mailto:support.wetalk@gmail.com" style={{color:'inherit',fontWeight:700,textDecoration:'underline'}}>Contact Support</a></>}</div>}
     </section><aside className="chat-aside"><div className="aside-icon"><ShieldCheck size={24}/></div><h3>Your space.<br/><span>Your rules.</span></h3><p>Keep personal details private. Only share photos you're comfortable sharing. Leave any chat instantly.</p><button onClick={()=>setShowSafety(true)}>Safety tips <ArrowRight size={15}/></button></aside></main>}
 
-    <footer className="footer"><span>© 2026 We Talk</span><span>Made for meaningful moments <Heart size={12}/></span><span>Text chat only · No calls</span></footer>
+    <footer className="footer"><span>© 2026 We Talk</span><span>Made for meaningful moments <Heart size={12}/></span><span>Text chat only · No calls</span><a href="mailto:support.wetalk@gmail.com" style={{color:'inherit',textDecoration:'underline',fontWeight:700}}>Contact Support</a></footer>
     {showSafety && <div className="modal-backdrop" onClick={()=>setShowSafety(false)}><div className="safety-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setShowSafety(false)}><X size={18}/></button><div className="safety-icon"><ShieldCheck size={26}/></div><h2>Keep it kind. Keep it safe.</h2><p>We Talk is intended for adults aged 18 and over.</p><ul><li>Age is self-declared and is not identity-verified.</li><li>Never share passwords, financial details, or your home address.</li><li>Only share photos you're comfortable sharing with a stranger.</li><li>Chat photos are stored privately and shown through temporary access links. Chats are not end-to-end encrypted.</li><li>Leave the conversation whenever you feel uncomfortable.</li></ul><button className="primary-button" onClick={()=>setShowSafety(false)}>Got it <CheckCircle2 size={18}/></button></div></div>}
   </div>
 }
